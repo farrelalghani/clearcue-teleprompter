@@ -1,18 +1,44 @@
 # ClearCue — Privacy-First Presenter Teleprompter
 
-**ClearCue** is a minimalist, privacy-first floating desktop teleprompter for presenters, educators, and live streamers on Windows and macOS. It positions your speaking notes directly beneath your webcam lens during screen sharing (Zoom, Google Meet, Microsoft Teams, OBS) **without appearing in screen captures** and **without stealing keyboard/mouse focus** from your active presentation window.
+![Electron](https://img.shields.io/badge/Electron-33-47848F?logo=electron&logoColor=white)
+![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?logo=typescript&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-06B6D4?logo=tailwindcss&logoColor=white)
+![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-zinc)
+![License](https://img.shields.io/badge/License-MIT-emerald)
+
+**ClearCue** is a minimalist, privacy-first floating desktop teleprompter for presenters, educators, and live streamers on Windows and macOS. It positions your speaking notes directly beneath your webcam lens during screen sharing (Zoom, Google Meet, Microsoft Teams, OBS) **without appearing in screen captures** and **without stealing keyboard or mouse focus** from your active presentation window.
+
+---
+
+## Preview
+
+### Edit Mode (Unlocked)
+Adjust scroll speed, font size, horizontal margin, window opacity, and drag/resize freely below your webcam eye-line.
+
+![ClearCue Edit Mode](./docs/preview-edit-mode.png)
+
+### Presenter Mode (Click-Through Locked)
+Hides the control bar and leaves only your script and a minimal emerald **Privacy Shield** dot. Mouse clicks pass straight through to the slides or browser underneath without stealing focus.
+
+![ClearCue Presenter Mode](./docs/preview-presenter-mode.png)
+
+### Multi-Script Markdown Editor
+Manage multiple presentation scripts locally with live Markdown formatting (`#`–`###`, `**bold**`, `*italic*`, bullet lists, and horizontal dividers).
+
+![ClearCue Script Editor](./docs/preview-script-editor.png)
 
 ---
 
 ## Key Features
 
-- **Privacy Shield (Screen Capture Exclusion):** Active by default (`setContentProtection(true)`), keeping the teleprompter invisible to screen shares and recordings.
+- **Privacy Shield (Screen Capture Exclusion):** Active by default (`setContentProtection(true)`), keeping the teleprompter hidden from screen shares and recordings.
 - **Dual Interaction Modes:**
-  - **Edit Mode (Unlocked):** Drag, resize, adjust typography/opacity, and manage scripts.
-  - **Presenter Mode (Locked / Click-Through):** Mouse clicks pass right through to the slides or browser behind ClearCue, and the window becomes non-focusable so your active presentation never loses focus.
-- **60fps+ Smooth Auto-Scroll:** Subpixel-accurate `requestAnimationFrame` scroll engine with real-time speed adjustment and manual nudging.
-- **Multi-Script Markdown Editor:** Collapsible local script drawer supporting `#`–`###` headings, `**bold**`, `*italic*`, bullet lists, and horizontal rules, persisted locally via `electron-store`.
-- **Global Shortcuts & System Tray:** Control visibility, lock state, playback, nudging, and scroll speed from anywhere without clicking the teleprompter.
+  - **Edit Mode (Unlocked):** Drag, resize, adjust typography/opacity, and edit scripts.
+  - **Presenter Mode (Locked / Click-Through):** Mouse events pass through (`setIgnoreMouseEvents(true, { forward: true })`) and the window becomes non-focusable (`setFocusable(false)`) so your presentation never loses focus.
+- **60fps+ Smooth Auto-Scroll:** Subpixel-accurate `requestAnimationFrame` scroll engine with real-time speed control (`10–200 px/s`) and manual nudging.
+- **Local Multi-Script Persistence:** Powered by `electron-store` + Zustand to store scripts, window bounds, and user preferences offline.
+- **Global Shortcuts & System Tray:** Control visibility, lock mode, playback, nudging, and scroll speed from anywhere—even while locked over another fullscreen app.
 
 ---
 
@@ -33,16 +59,16 @@ Main Process (electron/main.ts — BrowserWindow, Tray, Global Shortcuts, Store)
 OS Display Layer (Win32 WDA_EXCLUDEFROMCAPTURE / macOS NSWindow)
 ```
 
-- **Strict Electron Security:** `nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`, blocked external navigation (`will-navigate`) and popup windows (`setWindowOpenHandler`), and a strict production Content Security Policy.
-- **No Raw IPC Exposure:** `electron/preload.ts` exposes only a typed `clearCueAPI` surface via `contextBridge` with proper listener cleanup callbacks.
+- **Strict Electron Security:** `nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`, blocked external navigation (`will-navigate`) and popup windows (`setWindowOpenHandler`), plus a strict production Content Security Policy.
+- **Typed ContextBridge API:** `electron/preload.ts` exposes only `window.clearCueAPI` with listener cleanup functions—never raw `ipcRenderer`.
 
 ### How OS-Level Privacy Shield Works
 
-When `mainWindow.setContentProtection(true)` is enabled:
-- **Windows (10 build 2004+ / 11):** Electron applies Win32 `SetWindowDisplayAffinity` with `WDA_EXCLUDEFROMCAPTURE`, instructing Windows Desktop Window Manager (DWM) to exclude the window surface from screen capture APIs (Zoom, Teams, Meet, OBS Display/Window Capture).
-- **macOS:** Electron sets `NSWindow.sharingType = .none`, preventing the window from being composited into screen recording or screen sharing streams.
+When `mainWindow.setContentProtection(true)` is applied (and re-applied on `ready-to-show`, show/hide transitions, interaction mode changes, and opacity updates):
+- **Windows (10 build 2004+ / 11):** Electron calls Win32 `SetWindowDisplayAffinity` with `WDA_EXCLUDEFROMCAPTURE` (`0x11`), instructing Desktop Window Manager (DWM) to omit the window surface from screen capture pipelines (Zoom, Google Meet, Microsoft Teams, OBS, Snipping Tool).
+- **macOS:** Electron sets `NSWindow.sharingType = .none`, excluding the window from screen sharing and recording streams.
 
-> **Note:** Screen-capture APIs and OS/GPU driver configurations can vary across environments; always run a quick test share in OBS, Zoom, or Google Meet before going live.
+> **Note:** Capture behavior can vary slightly depending on OS build, GPU drivers, and capture APIs. Always run a quick test share in OBS, Zoom, or Google Meet before going live.
 
 ---
 
@@ -53,12 +79,48 @@ When `mainWindow.setContentProtection(true)` is enabled:
 | `Ctrl + Shift + H` | `Cmd + Shift + H` | Show / Hide teleprompter window |
 | `Ctrl + Shift + L` | `Cmd + Shift + L` | Toggle **Presenter Mode** (Click-Through) vs **Edit Mode** |
 | `Ctrl + Shift + Space` | `Cmd + Shift + Space` | Play / Pause auto-scroll |
-| `Ctrl + Shift + Up` | `Cmd + Shift + Up` | Nudge scroll up (while locked or unlocked) |
-| `Ctrl + Shift + Down` | `Cmd + Shift + Down` | Nudge scroll down (while locked or unlocked) |
+| `Ctrl + Shift + Up` | `Cmd + Shift + Up` | Nudge scroll up (works while locked) |
+| `Ctrl + Shift + Down` | `Cmd + Shift + Down` | Nudge scroll down (works while locked) |
 | `Ctrl + Shift + Plus` | `Cmd + Shift + Plus` | Increase scroll speed |
-| `Ctrl + Shift + Minus` | `Cmd + Shift + Minus` | Decrease scroll speed |
+| `Ctrl + Shift + -` | `Cmd + Shift + -` | Decrease scroll speed |
 
-All shortcuts are unregistered automatically on `app.on('will-quit')`.
+All global shortcuts are automatically unregistered on `app.on('will-quit')`.
+
+---
+
+## Project Structure
+
+```text
+clearcue-teleprompter/
+├── docs/                        # README preview screenshots
+├── electron/
+│   ├── main.ts                  # Window lifecycle, Privacy Shield, System Tray, IPC
+│   ├── preload.ts               # Secure ContextBridge API
+│   ├── shortcuts.ts             # Global shortcut registration & cleanup
+│   ├── store.ts                 # Persistent settings & scripts (electron-store)
+│   └── types.ts                 # Shared IPC & settings TypeScript types
+├── src/
+│   ├── components/
+│   │   ├── ControlBar.tsx       # Floating draggable mini toolbar
+│   │   ├── PrompterView.tsx     # Smooth rAF Markdown teleprompter viewport
+│   │   ├── ScriptEditor.tsx     # Collapsible multi-script Markdown drawer
+│   │   └── StatusBadge.tsx      # Privacy Shield & Presenter Lock indicator
+│   ├── hooks/
+│   │   └── useAutoScroll.ts     # Subpixel requestAnimationFrame scroll engine
+│   ├── store/
+│   │   └── useAppStore.ts       # Zustand client state & IPC sync
+│   ├── types/
+│   │   └── global.d.ts          # Window clearCueAPI ambient typing
+│   ├── App.tsx
+│   ├── main.tsx
+│   └── index.css
+├── index.html
+├── package.json
+├── tailwind.config.js
+├── tsconfig.json
+├── tsconfig.electron.json
+└── vite.config.ts
+```
 
 ---
 
@@ -95,10 +157,10 @@ npm run dist:win
 # macOS disk image (.dmg) — run on macOS
 npm run dist:mac
 
-# Unpacked directory test build
+# Unpacked directory build
 npm run pack
 ```
 
 Build outputs are written to `release/<version>/`.
 
-> **Windows Signing Note:** `build.win.signAndEditExecutable` is set to `false` in `package.json` so local unsigned Windows builds work without requiring Developer Mode symlink privileges for `winCodeSign`. Remove or set it to `true` when building with a Windows code-signing certificate.
+> **Windows Signing Note:** `build.win.signAndEditExecutable` is set to `false` in `package.json` so local unsigned Windows builds succeed without requiring Developer Mode symlink privileges for `winCodeSign`. Remove or set it to `true` when signing with a Windows certificate.
