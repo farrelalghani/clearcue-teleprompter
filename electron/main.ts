@@ -3,6 +3,7 @@ import zlib from 'node:zlib';
 import {
   app,
   BrowserWindow,
+  desktopCapturer,
   ipcMain,
   Menu,
   nativeImage,
@@ -10,15 +11,21 @@ import {
   session,
   Tray,
 } from 'electron';
+import {
+  cancelActiveAiRequest,
+  processQuestionAudio,
+} from './aiService';
 import { registerGlobalShortcuts, unregisterAllShortcuts } from './shortcuts';
 import {
   clamp,
   DEFAULT_WINDOW_HEIGHT,
   DEFAULT_WINDOW_WIDTH,
+  getAiStatus,
   getStoredSettings,
+  saveEncryptedApiKey,
   updateStoredSettings,
 } from './store';
-import type { AppSettings, ShortcutAction } from './types';
+import type { AiStreamEvent, AppSettings, ShortcutAction } from './types';
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -254,6 +261,14 @@ function rebuildTrayMenu(): void {
       checked: settings.privacyShield,
       click: () => setPrivacyShieldState(!getStoredSettings().privacyShield),
     },
+    {
+      label: 'Push-to-Listen AI Q&A',
+      accelerator: 'CommandOrControl+Shift+A',
+      click: () => {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        mainWindow.webContents.send('clearcue:shortcut-action', 'toggle-listen');
+      },
+    },
     { type: 'separator' },
     {
       label: 'Reset Position to Top-Center',
@@ -409,6 +424,89 @@ function registerIpcHandlers(): void {
   ipcMain.handle('clearcue:reset-position', () => {
     resetPositionToTopCenter();
   });
+
+  ipcMain.handle('clearcue:ai-status', () => {
+    return getAiStatus();
+  });
+
+  ipcMain.handle(
+    'clearcue:save-api-keys',
+    (
+      _event,
+      keys: { groqApiKey?: string; geminiApiKey?: string } | undefined,
+    ) => {
+      if (keys && typeof keys === 'object') {
+        if (typeof keys.groqApiKey === 'string') {
+          saveEncryptedApiKey('groq', keys.groqApiKey);
+        }
+        if (typeof keys.geminiApiKey === 'string') {
+          saveEncryptedApiKey('gemini', keys.geminiApiKey);
+        }
+      }
+      return getAiStatus();
+    },
+  );
+
+  ipcMain.handle(
+    'clearcue:process-question-audio',
+    (_event, audioBuffer: unknown, mimeType: unknown) => {
+      if (!audioBuffer || typeof mimeType !== 'string') return;
+      const bytes =
+        audioBuffer instanceof ArrayBuffer
+          ? Buffer.from(audioBuffer)
+          : ArrayBuffer.isView(audioBuffer)
+            ? Buffer.from(
+                audioBuffer.buffer,
+                audioBuffer.byteOffset,
+                audioBuffer.byteLength,
+              )
+            : null;
+      if (!bytes) return;
+
+      const emit = (payload: AiStreamEvent) => {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        mainWindow.webContents.send('clearcue:ai-stream', payload);
+      };
+
+      void processQuestionAudio(bytes, mimeType, emit);
+    },
+  );
+
+  ipcMain.handle('clearcue:cancel-ai-stream', () => {
+    cancelActiveAiRequest();
+  });
+}
+
+function configureMediaPermissions(): void {
+  const allowedPermissions = new Set(['media', 'display-capture', 'audioCapture']);
+
+  session.defaultSession.setPermissionRequestHandler(
+    (_webContents, permission, callback) => {
+      callback(allowedPermissions.has(permission));
+    },
+  );
+
+  session.defaultSession.setDisplayMediaRequestHandler(
+    (_request, callback) => {
+      desktopCapturer
+        .getSources({ types: ['screen'] })
+        .then((sources) => {
+          const primary = sources[0];
+          if (!primary) {
+            callback({});
+            return;
+          }
+          callback({
+            video: primary,
+            audio: process.platform === 'win32' ? 'loopback' : undefined,
+          });
+        })
+        .catch(() => {
+          callback({});
+        });
+    },
+    { useSystemPicker: false },
+  );
 }
 
 function configureProductionCsp(): void {
@@ -439,6 +537,7 @@ if (!gotSingleInstanceLock) {
 
   app.whenReady().then(() => {
     configureProductionCsp();
+    configureMediaPermissions();
     registerIpcHandlers();
     createMainWindow();
     createTray();
@@ -468,6 +567,7 @@ if (!gotSingleInstanceLock) {
   });
 
   app.on('will-quit', () => {
+    cancelActiveAiRequest();
     unregisterAllShortcuts();
   });
 }

@@ -1,7 +1,9 @@
 import {
   FileText,
   GripHorizontal,
+  Loader2,
   Lock,
+  Mic,
   Minus,
   Pause,
   Play,
@@ -9,6 +11,8 @@ import {
   RotateCcw,
   Shield,
   ShieldOff,
+  Sparkles,
+  Square,
   Unlock,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
@@ -16,9 +20,15 @@ import { StatusBadge } from './StatusBadge';
 
 interface ControlBarProps {
   onResetScroll: () => void;
+  onToggleListen: () => void;
+  audioLevel: number;
 }
 
-export function ControlBar({ onResetScroll }: ControlBarProps) {
+export function ControlBar({
+  onResetScroll,
+  onToggleListen,
+  audioLevel,
+}: ControlBarProps) {
   const isPlaying = useAppStore((s) => s.isPlaying);
   const isLocked = useAppStore((s) => s.isLocked);
   const privacyShield = useAppStore((s) => s.privacyShield);
@@ -27,6 +37,8 @@ export function ControlBar({ onResetScroll }: ControlBarProps) {
   const scrollSpeed = useAppStore((s) => s.scrollSpeed);
   const marginX = useAppStore((s) => s.marginX);
   const isEditorOpen = useAppStore((s) => s.isEditorOpen);
+  const isAiSettingsOpen = useAppStore((s) => s.isAiSettingsOpen);
+  const aiPhase = useAppStore((s) => s.aiPhase);
 
   const togglePlay = useAppStore((s) => s.togglePlay);
   const toggleLock = useAppStore((s) => s.toggleLock);
@@ -36,15 +48,19 @@ export function ControlBar({ onResetScroll }: ControlBarProps) {
   const adjustScrollSpeed = useAppStore((s) => s.adjustScrollSpeed);
   const setMarginX = useAppStore((s) => s.setMarginX);
   const toggleEditor = useAppStore((s) => s.toggleEditor);
+  const toggleAiSettings = useAppStore((s) => s.toggleAiSettings);
 
   if (isLocked) {
     return null;
   }
 
+  const isListening = aiPhase === 'listening';
+  const isThinking = aiPhase === 'transcribing' || aiPhase === 'streaming';
+
   return (
-    <header className="drag-region flex items-center justify-between gap-2 border-b border-white/10 bg-zinc-900/70 px-2.5 py-1.5 text-xs text-zinc-200">
-      {/* Left: Drag Handle & Playback Controls */}
-      <div className="flex items-center gap-1.5">
+    <header className="drag-region flex items-center justify-between gap-1.5 border-b border-white/10 bg-zinc-900/70 px-2 py-1.5 text-xs text-zinc-200">
+      {/* Left: Drag Handle & Playback / Listen Controls */}
+      <div className="flex items-center gap-1">
         <span
           className="flex items-center text-zinc-500"
           title="Drag here to move window"
@@ -67,9 +83,46 @@ export function ControlBar({ onResetScroll }: ControlBarProps) {
           ) : (
             <Play className="h-3.5 w-3.5" />
           )}
-          <span className="hidden sm:inline">
+          <span className="hidden lg:inline">
             {isPlaying ? 'Pause' : 'Play'}
           </span>
+        </button>
+
+        {/* Push-to-Listen AI Q&A Button */}
+        <button
+          type="button"
+          onClick={onToggleListen}
+          className={`no-drag inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition ${
+            isListening
+              ? 'bg-rose-500/25 text-rose-200 border border-rose-400/40 hover:bg-rose-500/35'
+              : isThinking
+                ? 'bg-sky-500/20 text-sky-200 border border-sky-400/30 hover:bg-sky-500/30'
+                : 'bg-white/10 text-zinc-100 hover:bg-white/20'
+          }`}
+          title="Push-to-Listen AI Q&A (Ctrl/Cmd + Shift + A)"
+        >
+          {isListening ? (
+            <>
+              <Square className="h-3 w-3 fill-rose-400 text-rose-400" />
+              <span>Stop</span>
+              <span
+                className="ml-0.5 inline-block h-2 w-1.5 rounded-sm bg-rose-400 transition-transform"
+                style={{
+                  transform: `scaleY(${0.35 + audioLevel * 0.9})`,
+                }}
+              />
+            </>
+          ) : isThinking ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <span className="hidden sm:inline">AI…</span>
+            </>
+          ) : (
+            <>
+              <Mic className="h-3.5 w-3.5 text-emerald-400" />
+              <span className="hidden sm:inline">Listen</span>
+            </>
+          )}
         </button>
 
         <button
@@ -94,7 +147,7 @@ export function ControlBar({ onResetScroll }: ControlBarProps) {
           >
             <Minus className="h-3 w-3" />
           </button>
-          <span className="min-w-[38px] text-center text-[11px] tabular-nums text-zinc-300">
+          <span className="min-w-[34px] text-center text-[11px] tabular-nums text-zinc-300">
             {scrollSpeed}px
           </span>
           <button
@@ -109,8 +162,7 @@ export function ControlBar({ onResetScroll }: ControlBarProps) {
       </div>
 
       {/* Center: Typography, Margin & Opacity */}
-      <div className="flex items-center gap-2">
-        {/* Font Size */}
+      <div className="flex items-center gap-1.5">
         <div
           className="no-drag flex items-center rounded-md border border-white/10 bg-zinc-950/60"
           title="Font size (14px–36px)"
@@ -123,7 +175,7 @@ export function ControlBar({ onResetScroll }: ControlBarProps) {
           >
             <span className="text-[10px] font-semibold">A-</span>
           </button>
-          <span className="min-w-[26px] text-center text-[11px] tabular-nums text-zinc-300">
+          <span className="min-w-[22px] text-center text-[11px] tabular-nums text-zinc-300">
             {fontSize}
           </span>
           <button
@@ -136,9 +188,8 @@ export function ControlBar({ onResetScroll }: ControlBarProps) {
           </button>
         </div>
 
-        {/* Margin Width */}
         <div
-          className="no-drag hidden md:flex items-center rounded-md border border-white/10 bg-zinc-950/60"
+          className="no-drag hidden lg:flex items-center rounded-md border border-white/10 bg-zinc-950/60"
           title="Horizontal margin (px)"
         >
           <button
@@ -162,12 +213,10 @@ export function ControlBar({ onResetScroll }: ControlBarProps) {
           </button>
         </div>
 
-        {/* Opacity Slider */}
         <label
-          className="no-drag flex items-center gap-1.5 text-[11px] text-zinc-400"
+          className="no-drag flex items-center gap-1 text-[11px] text-zinc-400"
           title={`Window opacity: ${Math.round(opacity * 100)}%`}
         >
-          <span className="hidden sm:inline">Opacity</span>
           <input
             type="range"
             min={0.25}
@@ -175,18 +224,18 @@ export function ControlBar({ onResetScroll }: ControlBarProps) {
             step={0.05}
             value={opacity}
             onChange={(e) => setOpacity(parseFloat(e.target.value))}
-            className="h-1 w-14 cursor-pointer accent-emerald-400"
+            className="h-1 w-12 cursor-pointer accent-emerald-400"
             aria-label="Window opacity"
           />
         </label>
       </div>
 
-      {/* Right: Privacy Shield, Script Editor & Presenter Mode Lock */}
-      <div className="flex items-center gap-1.5">
+      {/* Right: Privacy Shield, AI Settings, Script Editor & Presenter Mode Lock */}
+      <div className="flex items-center gap-1">
         <button
           type="button"
           onClick={togglePrivacyShield}
-          className="no-drag flex items-center gap-1 rounded-md p-1 transition hover:bg-white/10"
+          className="no-drag flex items-center gap-1 rounded-md p-0.5 transition hover:bg-white/10"
           title="Toggle Privacy Shield (Hide from screen capture)"
         >
           <StatusBadge privacyShield={privacyShield} isLocked={isLocked} />
@@ -201,10 +250,24 @@ export function ControlBar({ onResetScroll }: ControlBarProps) {
 
         <button
           type="button"
+          onClick={toggleAiSettings}
+          className={`no-drag inline-flex items-center gap-1 rounded-md px-2 py-1 transition ${
+            isAiSettingsOpen
+              ? 'border border-emerald-500/30 bg-emerald-500/20 text-emerald-300'
+              : 'bg-white/10 text-zinc-200 hover:bg-white/20'
+          }`}
+          title="Configure Live AI Q&A (Keys, Audio Source, Context)"
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">AI</span>
+        </button>
+
+        <button
+          type="button"
           onClick={toggleEditor}
           className={`no-drag inline-flex items-center gap-1 rounded-md px-2 py-1 transition ${
             isEditorOpen
-              ? 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
+              ? 'border border-sky-500/30 bg-sky-500/20 text-sky-300'
               : 'bg-white/10 text-zinc-200 hover:bg-white/20'
           }`}
           title="Open / Close Script Editor"

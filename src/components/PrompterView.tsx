@@ -1,3 +1,4 @@
+import { ArrowLeft, Sparkles } from 'lucide-react';
 import { Fragment, type ReactNode, type RefObject } from 'react';
 import { useAppStore } from '../store/useAppStore';
 
@@ -129,6 +130,15 @@ export function PrompterView({
   const marginX = useAppStore((s) => s.marginX);
   const scripts = useAppStore((s) => s.scripts);
   const activeScriptId = useAppStore((s) => s.activeScriptId);
+  const isLocked = useAppStore((s) => s.isLocked);
+
+  const viewMode = useAppStore((s) => s.viewMode);
+  const aiPhase = useAppStore((s) => s.aiPhase);
+  const aiConfig = useAppStore((s) => s.aiConfig);
+  const aiTranscript = useAppStore((s) => s.aiTranscript);
+  const aiAnswer = useAppStore((s) => s.aiAnswer);
+  const aiError = useAppStore((s) => s.aiError);
+  const setViewMode = useAppStore((s) => s.setViewMode);
 
   const activeScript =
     scripts.find((s) => s.id === activeScriptId) ?? scripts[0];
@@ -161,9 +171,61 @@ export function PrompterView({
           paddingLeft: `${marginX}px`,
           paddingRight: `${marginX}px`,
         }}
-        className="no-scrollbar h-full overflow-y-auto pt-5 pb-24 text-zinc-100"
+        className="no-scrollbar h-full overflow-y-auto pt-4 pb-24 text-zinc-100"
       >
-        {activeScript ? renderMarkdownBlocks(activeScript.content) : null}
+        {viewMode === 'qa' ? (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
+              <div className="flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="font-medium text-emerald-300">
+                  Live AI Q&amp;A
+                </span>
+                {aiPhase === 'listening' && (
+                  <span className="text-rose-300">
+                    • Listening ({aiConfig.audioSource === 'system' ? 'System Audio' : 'Mic'})…
+                    press Ctrl/Cmd+Shift+A when done
+                  </span>
+                )}
+                {aiPhase === 'transcribing' && (
+                  <span className="text-sky-300">• Transcribing question…</span>
+                )}
+              </div>
+
+              {!isLocked && (
+                <button
+                  type="button"
+                  onClick={() => setViewMode('script')}
+                  className="no-drag inline-flex items-center gap-1 rounded bg-white/10 px-2 py-0.5 text-[11px] text-zinc-200 transition hover:bg-white/20"
+                >
+                  <ArrowLeft className="h-3 w-3" />
+                  Script
+                </button>
+              )}
+            </div>
+
+            {aiTranscript && (
+              <div className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm leading-snug text-zinc-300">
+                <span className="font-semibold text-zinc-100">Q: </span>
+                {aiTranscript}
+              </div>
+            )}
+
+            {aiError && (
+              <div className="rounded-lg border border-rose-500/30 bg-rose-500/15 px-3 py-2 text-sm leading-snug text-rose-200">
+                {aiError}
+              </div>
+            )}
+
+            {aiAnswer ? (
+              <div>{renderMarkdownBlocks(aiAnswer)}</div>
+            ) : aiPhase === 'streaming' ? (
+              <p className="text-sm text-zinc-400">Generating bullet points…</p>
+            ) : null}
+          </div>
+        ) : activeScript ? (
+          renderMarkdownBlocks(activeScript.content)
+        ) : null}
       </div>
     </div>
   );

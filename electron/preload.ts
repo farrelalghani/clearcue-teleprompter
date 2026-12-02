@@ -1,5 +1,10 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { AppSettings, ClearCueAPI, ShortcutAction } from './types';
+import type {
+  AiStreamEvent,
+  AppSettings,
+  ClearCueAPI,
+  ShortcutAction,
+} from './types';
 
 const api: ClearCueAPI = {
   toggleClickThrough: (locked: boolean) =>
@@ -18,6 +23,15 @@ const api: ClearCueAPI = {
 
   resetWindowPosition: () =>
     ipcRenderer.invoke('clearcue:reset-position'),
+
+  getAiStatus: () => ipcRenderer.invoke('clearcue:ai-status'),
+
+  saveApiKeys: (keys) => ipcRenderer.invoke('clearcue:save-api-keys', keys),
+
+  processQuestionAudio: (audioBuffer: ArrayBuffer, mimeType: string) =>
+    ipcRenderer.invoke('clearcue:process-question-audio', audioBuffer, mimeType),
+
+  cancelAiStream: () => ipcRenderer.invoke('clearcue:cancel-ai-stream'),
 
   onShortcutAction: (callback: (action: ShortcutAction) => void) => {
     const listener = (_event: IpcRendererEvent, action: ShortcutAction) => {
@@ -39,6 +53,16 @@ const api: ClearCueAPI = {
     ipcRenderer.on('clearcue:state-sync', listener);
     return () => {
       ipcRenderer.removeListener('clearcue:state-sync', listener);
+    };
+  },
+
+  onAiStream: (callback: (event: AiStreamEvent) => void) => {
+    const listener = (_event: IpcRendererEvent, payload: AiStreamEvent) => {
+      callback(payload);
+    };
+    ipcRenderer.on('clearcue:ai-stream', listener);
+    return () => {
+      ipcRenderer.removeListener('clearcue:ai-stream', listener);
     };
   },
 };

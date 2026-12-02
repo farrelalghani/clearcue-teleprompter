@@ -33,6 +33,10 @@ export function registerGlobalShortcuts(handlers: ShortcutHandlers): void {
       handler: () => handlers.onAction('toggle-play'),
     },
     {
+      accelerators: ['CommandOrControl+Shift+A'],
+      handler: () => handlers.onAction('toggle-listen'),
+    },
+    {
       accelerators: ['CommandOrControl+Shift+Up'],
       handler: () => handlers.onAction('nudge-up'),
     },

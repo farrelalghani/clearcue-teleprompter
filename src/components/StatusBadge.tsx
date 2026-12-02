@@ -1,20 +1,23 @@
-import { Lock, Shield, ShieldAlert } from 'lucide-react';
+import { Lock, Mic, Shield, ShieldAlert, Sparkles } from 'lucide-react';
+import type { AiPhase } from '../store/useAppStore';
 
 interface StatusBadgeProps {
   privacyShield: boolean;
   isLocked: boolean;
+  aiPhase?: AiPhase;
   compact?: boolean;
 }
 
 export function StatusBadge({
   privacyShield,
   isLocked,
+  aiPhase = 'idle',
   compact = false,
 }: StatusBadgeProps) {
   if (compact) {
     return (
       <div
-        className="pointer-events-none flex items-center gap-1.5 rounded-full bg-zinc-950/60 px-2 py-0.5 text-[10px] font-medium text-zinc-400 border border-white/10"
+        className="pointer-events-none flex items-center gap-1.5 rounded-full border border-white/10 bg-zinc-950/65 px-2 py-0.5 text-[10px] font-medium text-zinc-300"
         aria-label={
           privacyShield ? 'Privacy Shield active' : 'Privacy Shield disabled'
         }
@@ -26,6 +29,18 @@ export function StatusBadge({
               : 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.7)]'
           }`}
         />
+        {aiPhase === 'listening' && (
+          <span className="inline-flex items-center gap-0.5 text-rose-400">
+            <Mic className="h-2.5 w-2.5 animate-pulse" />
+            REC
+          </span>
+        )}
+        {(aiPhase === 'transcribing' || aiPhase === 'streaming') && (
+          <span className="inline-flex items-center gap-0.5 text-sky-300">
+            <Sparkles className="h-2.5 w-2.5 animate-pulse" />
+            AI
+          </span>
+        )}
         {isLocked && <Lock className="h-2.5 w-2.5 text-zinc-400" />}
       </div>
     );

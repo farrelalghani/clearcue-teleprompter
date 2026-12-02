@@ -12,6 +12,30 @@ export interface WindowBounds {
   height: number;
 }
 
+export type AudioSourceMode = 'system' | 'microphone';
+export type LlmProvider = 'groq' | 'gemini';
+export type AiLanguage = 'auto' | 'id' | 'en';
+
+export interface AiConfig {
+  audioSource: AudioSourceMode;
+  llmProvider: LlmProvider;
+  language: AiLanguage;
+  userContext: string;
+}
+
+export interface AiStatus {
+  hasGroqKey: boolean;
+  hasGeminiKey: boolean;
+  encryptionAvailable: boolean;
+}
+
+export type AiStreamEvent =
+  | { type: 'transcribing' }
+  | { type: 'transcript'; text: string }
+  | { type: 'delta'; text: string }
+  | { type: 'done'; transcript: string; answer: string }
+  | { type: 'error'; message: string };
+
 export interface AppSettings {
   scrollSpeed: number;
   fontSize: number;
@@ -22,12 +46,14 @@ export interface AppSettings {
   activeScriptId: string;
   scripts: ScriptItem[];
   windowBounds: WindowBounds;
+  ai: AiConfig;
 }
 
 export type ShortcutAction =
   | 'toggle-visibility'
   | 'toggle-lock'
   | 'toggle-play'
+  | 'toggle-listen'
   | 'nudge-up'
   | 'nudge-down'
   | 'speed-up'
@@ -40,6 +66,17 @@ export interface ClearCueAPI {
   getSettings: () => Promise<AppSettings>;
   saveSettings: (settings: Partial<AppSettings>) => Promise<void>;
   resetWindowPosition: () => Promise<void>;
+  getAiStatus: () => Promise<AiStatus>;
+  saveApiKeys: (keys: {
+    groqApiKey?: string;
+    geminiApiKey?: string;
+  }) => Promise<AiStatus>;
+  processQuestionAudio: (
+    audioBuffer: ArrayBuffer,
+    mimeType: string,
+  ) => Promise<void>;
+  cancelAiStream: () => Promise<void>;
   onShortcutAction: (callback: (action: ShortcutAction) => void) => () => void;
   onStateSync: (callback: (partial: Partial<AppSettings>) => void) => () => void;
+  onAiStream: (callback: (event: AiStreamEvent) => void) => () => void;
 }

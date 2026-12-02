@@ -1,5 +1,11 @@
 import { create } from 'zustand';
-import type { AppSettings, ScriptItem } from '../../electron/types';
+import type {
+  AiConfig,
+  AiStatus,
+  AiStreamEvent,
+  AppSettings,
+  ScriptItem,
+} from '../../electron/types';
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value));
@@ -14,7 +20,21 @@ Keep your **eyes near the camera** while reading naturally.
 
 - **Privacy Shield** is active by default — hidden from Zoom, Meet, Teams, and OBS screen capture.
 - Press **Ctrl+Shift+L** (or **Cmd+Shift+L**) to switch between *Edit Mode* and *Presenter Mode (Click-Through)*.
-- Press **Ctrl+Shift+Space** to *Play / Pause* smooth auto-scrolling.`,
+- Press **Ctrl+Shift+Space** to *Play / Pause* smooth auto-scrolling.
+- Press **Ctrl+Shift+A** for **Push-to-Listen AI Q&A** — capture a question and stream concise bullet-point answers.`,
+};
+
+const DEFAULT_AI_CONFIG: AiConfig = {
+  audioSource: 'system',
+  llmProvider: 'groq',
+  language: 'auto',
+  userContext: '',
+};
+
+const DEFAULT_AI_STATUS: AiStatus = {
+  hasGroqKey: false,
+  hasGeminiKey: false,
+  encryptionAvailable: true,
 };
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
@@ -40,10 +60,22 @@ function persistPartial(partial: Partial<AppSettings>, immediate = false): void 
   }, 200);
 }
 
+export type AiPhase =
+  | 'idle'
+  | 'listening'
+  | 'transcribing'
+  | 'streaming'
+  | 'ready'
+  | 'error';
+
+export type PrompterViewMode = 'script' | 'qa';
+
 export interface AppState {
   isHydrated: boolean;
   isPlaying: boolean;
   isEditorOpen: boolean;
+  isAiSettingsOpen: boolean;
+  viewMode: PrompterViewMode;
 
   scrollSpeed: number;
   fontSize: number;
@@ -54,6 +86,13 @@ export interface AppState {
   activeScriptId: string;
   scripts: ScriptItem[];
 
+  aiConfig: AiConfig;
+  aiStatus: AiStatus;
+  aiPhase: AiPhase;
+  aiTranscript: string;
+  aiAnswer: string;
+  aiError: string | null;
+
   hydrate: () => Promise<void>;
   applySyncedState: (partial: Partial<AppSettings>) => void;
 
@@ -61,6 +100,9 @@ export interface AppState {
   togglePlay: () => void;
   setEditorOpen: (open: boolean) => void;
   toggleEditor: () => void;
+  setAiSettingsOpen: (open: boolean) => void;
+  toggleAiSettings: () => void;
+  setViewMode: (mode: PrompterViewMode) => void;
 
   setLocked: (locked: boolean) => void;
   toggleLock: () => void;
@@ -77,12 +119,30 @@ export interface AppState {
   updateScript: (id: string, patch: { title?: string; content?: string }) => void;
   deleteScript: (id: string) => void;
   resetWindowPosition: () => void;
+
+  updateAiConfig: (patch: Partial<AiConfig>) => void;
+  saveApiKeys: (keys: {
+    groqApiKey?: string;
+    geminiApiKey?: string;
+  }) => Promise<void>;
+  setAiPhaseState: (patch: {
+    aiPhase?: AiPhase;
+    aiTranscript?: string;
+    aiAnswer?: string;
+    aiError?: string | null;
+    viewMode?: PrompterViewMode;
+    isPlaying?: boolean;
+  }) => void;
+  handleAiStreamEvent: (event: AiStreamEvent) => void;
+  clearAiSession: () => void;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
   isHydrated: false,
   isPlaying: false,
   isEditorOpen: false,
+  isAiSettingsOpen: false,
+  viewMode: 'script',
 
   scrollSpeed: 42,
   fontSize: 22,
@@ -93,6 +153,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   activeScriptId: FALLBACK_SCRIPT.id,
   scripts: [FALLBACK_SCRIPT],
 
+  aiConfig: DEFAULT_AI_CONFIG,
+  aiStatus: DEFAULT_AI_STATUS,
+  aiPhase: 'idle',
+  aiTranscript: '',
+  aiAnswer: '',
+  aiError: null,
+
   hydrate: async () => {
     const api = window.clearCueAPI;
     if (!api) {
@@ -101,7 +168,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
 
     try {
-      const settings = await api.getSettings();
+      const [settings, aiStatus] = await Promise.all([
+        api.getSettings(),
+        api.getAiStatus(),
+      ]);
       set({
         isHydrated: true,
         scrollSpeed: settings.scrollSpeed,
@@ -112,6 +182,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         isLocked: settings.isLocked,
         activeScriptId: settings.activeScriptId,
         scripts: settings.scripts,
+        aiConfig: settings.ai ?? DEFAULT_AI_CONFIG,
+        aiStatus,
       });
     } catch {
       set({ isHydrated: true });
@@ -125,6 +197,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         ? {
             isLocked: partial.isLocked,
             isEditorOpen: partial.isLocked ? false : state.isEditorOpen,
+            isAiSettingsOpen: partial.isLocked ? false : state.isAiSettingsOpen,
           }
         : {}),
       ...(partial.privacyShield !== undefined
@@ -140,17 +213,40 @@ export const useAppStore = create<AppState>((set, get) => ({
   setEditorOpen: (open) =>
     set((state) => ({
       isEditorOpen: state.isLocked ? false : open,
+      isAiSettingsOpen: open ? false : state.isAiSettingsOpen,
     })),
 
   toggleEditor: () =>
+    set((state) => {
+      const next = state.isLocked ? false : !state.isEditorOpen;
+      return {
+        isEditorOpen: next,
+        isAiSettingsOpen: next ? false : state.isAiSettingsOpen,
+      };
+    }),
+
+  setAiSettingsOpen: (open) =>
     set((state) => ({
-      isEditorOpen: state.isLocked ? false : !state.isEditorOpen,
+      isAiSettingsOpen: state.isLocked ? false : open,
+      isEditorOpen: open ? false : state.isEditorOpen,
     })),
+
+  toggleAiSettings: () =>
+    set((state) => {
+      const next = state.isLocked ? false : !state.isAiSettingsOpen;
+      return {
+        isAiSettingsOpen: next,
+        isEditorOpen: next ? false : state.isEditorOpen,
+      };
+    }),
+
+  setViewMode: (mode) => set({ viewMode: mode, isPlaying: false }),
 
   setLocked: (locked) => {
     set((state) => ({
       isLocked: locked,
       isEditorOpen: locked ? false : state.isEditorOpen,
+      isAiSettingsOpen: locked ? false : state.isAiSettingsOpen,
     }));
     void window.clearCueAPI?.toggleClickThrough(locked);
   },
@@ -197,7 +293,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setActiveScript: (id) => {
     const exists = get().scripts.some((s) => s.id === id);
     if (!exists) return;
-    set({ activeScriptId: id, isPlaying: false });
+    set({ activeScriptId: id, isPlaying: false, viewMode: 'script' });
     persistPartial({ activeScriptId: id }, true);
   },
 
@@ -214,6 +310,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       scripts: nextScripts,
       activeScriptId: newScript.id,
       isPlaying: false,
+      viewMode: 'script',
     });
     persistPartial(
       { scripts: nextScripts, activeScriptId: newScript.id },
@@ -257,5 +354,80 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   resetWindowPosition: () => {
     void window.clearCueAPI?.resetWindowPosition();
+  },
+
+  updateAiConfig: (patch) => {
+    const nextAi: AiConfig = {
+      ...get().aiConfig,
+      ...patch,
+    };
+    set({ aiConfig: nextAi });
+    persistPartial({ ai: nextAi });
+  },
+
+  saveApiKeys: async (keys) => {
+    const api = window.clearCueAPI;
+    if (!api) return;
+    const status = await api.saveApiKeys(keys);
+    set({ aiStatus: status });
+  },
+
+  setAiPhaseState: (patch) => set((state) => ({ ...state, ...patch })),
+
+  handleAiStreamEvent: (event) => {
+    switch (event.type) {
+      case 'transcribing':
+        set({
+          aiPhase: 'transcribing',
+          aiTranscript: '',
+          aiAnswer: '',
+          aiError: null,
+          viewMode: 'qa',
+          isPlaying: false,
+        });
+        break;
+      case 'transcript':
+        set({
+          aiPhase: 'streaming',
+          aiTranscript: event.text,
+          aiAnswer: '',
+          aiError: null,
+          viewMode: 'qa',
+        });
+        break;
+      case 'delta':
+        set((state) => ({
+          aiPhase: 'streaming',
+          aiAnswer: state.aiAnswer + event.text,
+        }));
+        break;
+      case 'done':
+        set({
+          aiPhase: 'ready',
+          aiTranscript: event.transcript,
+          aiAnswer: event.answer,
+          aiError: null,
+        });
+        break;
+      case 'error':
+        set({
+          aiPhase: 'error',
+          aiError: event.message,
+          viewMode: 'qa',
+        });
+        break;
+    }
+  },
+
+  clearAiSession: () => {
+    void window.clearCueAPI?.cancelAiStream();
+    set({
+      aiPhase: 'idle',
+      aiTranscript: '',
+      aiAnswer: '',
+      aiError: null,
+      viewMode: 'script',
+      isPlaying: false,
+    });
   },
 }));

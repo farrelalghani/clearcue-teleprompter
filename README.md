@@ -37,8 +37,10 @@ Manage multiple presentation scripts locally with live Markdown formatting (`#`�
   - **Edit Mode (Unlocked):** Drag, resize, adjust typography/opacity, and edit scripts.
   - **Presenter Mode (Locked / Click-Through):** Mouse events pass through (`setIgnoreMouseEvents(true, { forward: true })`) and the window becomes non-focusable (`setFocusable(false)`) so your presentation never loses focus.
 - **60fps+ Smooth Auto-Scroll:** Subpixel-accurate `requestAnimationFrame` scroll engine with real-time speed control (`10–200 px/s`) and manual nudging.
+- **Live AI Q&A (Push-to-Listen, Free Tier BYOK):** Press `Ctrl/Cmd + Shift + A` to capture a spoken question (via Windows System Audio Loopback or Microphone), transcribe it with **Groq Whisper (`whisper-large-v3-turbo`)**, and stream concise bullet-point talking points from **Groq (`llama-3.3-70b-versatile`)** or **Gemini (`gemini-3.5-flash-lite`)** tailored to your saved speaker/resume context.
+- **OS-Encrypted API Keys:** API keys are stored only in the Electron Main Process using `safeStorage` OS encryption—never exposed to the renderer process.
 - **Local Multi-Script Persistence:** Powered by `electron-store` + Zustand to store scripts, window bounds, and user preferences offline.
-- **Global Shortcuts & System Tray:** Control visibility, lock mode, playback, nudging, and scroll speed from anywhere—even while locked over another fullscreen app.
+- **Global Shortcuts & System Tray:** Control visibility, lock mode, playback, AI listening, nudging, and scroll speed from anywhere—even while locked over another fullscreen app.
 
 ---
 
@@ -79,6 +81,7 @@ When `mainWindow.setContentProtection(true)` is applied (and re-applied on `read
 | `Ctrl + Shift + H` | `Cmd + Shift + H` | Show / Hide teleprompter window |
 | `Ctrl + Shift + L` | `Cmd + Shift + L` | Toggle **Presenter Mode** (Click-Through) vs **Edit Mode** |
 | `Ctrl + Shift + Space` | `Cmd + Shift + Space` | Play / Pause auto-scroll |
+| `Ctrl + Shift + A` | `Cmd + Shift + A` | Start / Stop **Push-to-Listen AI Q&A** |
 | `Ctrl + Shift + Up` | `Cmd + Shift + Up` | Nudge scroll up (works while locked) |
 | `Ctrl + Shift + Down` | `Cmd + Shift + Down` | Nudge scroll down (works while locked) |
 | `Ctrl + Shift + Plus` | `Cmd + Shift + Plus` | Increase scroll speed |
@@ -94,18 +97,21 @@ All global shortcuts are automatically unregistered on `app.on('will-quit')`.
 clearcue-teleprompter/
 ├── docs/                        # README preview screenshots
 ├── electron/
+│   ├── aiService.ts             # Groq Whisper STT & Groq/Gemini SSE streaming
 │   ├── main.ts                  # Window lifecycle, Privacy Shield, System Tray, IPC
 │   ├── preload.ts               # Secure ContextBridge API
 │   ├── shortcuts.ts             # Global shortcut registration & cleanup
-│   ├── store.ts                 # Persistent settings & scripts (electron-store)
-│   └── types.ts                 # Shared IPC & settings TypeScript types
+│   ├── store.ts                 # Persistent settings, scripts & safeStorage keys
+│   └── types.ts                 # Shared IPC, AI & settings TypeScript types
 ├── src/
 │   ├── components/
+│   │   ├── AiSettingsDrawer.tsx # Audio source, BYOK encrypted keys & speaker context
 │   │   ├── ControlBar.tsx       # Floating draggable mini toolbar
-│   │   ├── PrompterView.tsx     # Smooth rAF Markdown teleprompter viewport
+│   │   ├── PrompterView.tsx     # Smooth rAF Markdown & Live AI Q&A viewport
 │   │   ├── ScriptEditor.tsx     # Collapsible multi-script Markdown drawer
-│   │   └── StatusBadge.tsx      # Privacy Shield & Presenter Lock indicator
+│   │   └── StatusBadge.tsx      # Privacy Shield, AI & Presenter Lock indicator
 │   ├── hooks/
+│   │   ├── useAudioCapture.ts   # System Audio Loopback / Microphone recorder
 │   │   └── useAutoScroll.ts     # Subpixel requestAnimationFrame scroll engine
 │   ├── store/
 │   │   └── useAppStore.ts       # Zustand client state & IPC sync
