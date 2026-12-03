@@ -3,12 +3,23 @@ import type { AiLanguage, AiStreamEvent } from './types';
 
 const GROQ_STT_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
 const GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
 const GEMINI_STREAM_URL =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse';
 
 const GROQ_STT_MODEL = 'whisper-large-v3-turbo';
-const GROQ_LLM_MODEL = 'llama-3.3-70b-versatile';
+const PREFERRED_GROQ_CHAT_MODELS = [
+  'openai/gpt-oss-20b',
+  'llama-3.3-70b-versatile',
+  'llama-3.1-8b-instant',
+  'qwen/qwen3.8-27b',
+  'qwen/qwen3-32b',
+  'openai/gpt-oss-120b',
+  'meta-llama/llama-4-scout-17b-16e-instruct',
+];
 
+let cachedGroqModel: string | null = null;
+let cachedGroqKeyHint: string | null = null;
 let activeController: AbortController | null = null;
 
 export function cancelActiveAiRequest(): void {
@@ -134,6 +145,57 @@ async function consumeSseStream(
   }
 }
 
+async function resolveGroqChatModel(
+  groqKey: string,
+  signal: AbortSignal,
+): Promise<string> {
+  const keyHint = groqKey.slice(-8);
+  if (cachedGroqModel && cachedGroqKeyHint === keyHint) {
+    return cachedGroqModel;
+  }
+
+  try {
+    const response = await fetch(GROQ_MODELS_URL, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${groqKey}`,
+      },
+      signal,
+    });
+
+    if (response.ok) {
+      const data = (await response.json()) as {
+        data?: Array<{ id?: string; active?: boolean }>;
+      };
+      const availableIds = (data.data ?? [])
+        .filter((m) => m.id && m.active !== false)
+        .map((m) => m.id!)
+        .filter(
+          (id) =>
+            !/whisper|guard|safeguard|orpheus|tts|embed|audio|prompt/i.test(id),
+        );
+
+      for (const preferred of PREFERRED_GROQ_CHAT_MODELS) {
+        if (availableIds.includes(preferred)) {
+          cachedGroqModel = preferred;
+          cachedGroqKeyHint = keyHint;
+          return preferred;
+        }
+      }
+
+      if (availableIds[0]) {
+        cachedGroqModel = availableIds[0];
+        cachedGroqKeyHint = keyHint;
+        return availableIds[0];
+      }
+    }
+  } catch (err) {
+    if (signal.aborted) throw err;
+  }
+
+  return PREFERRED_GROQ_CHAT_MODELS[0]!;
+}
+
 async function streamFromGroq(
   transcript: string,
   systemPrompt: string,
@@ -141,6 +203,8 @@ async function streamFromGroq(
   signal: AbortSignal,
   onDelta: (text: string) => void,
 ): Promise<string> {
+  const model = await resolveGroqChatModel(groqKey, signal);
+
   const response = await fetch(GROQ_CHAT_URL, {
     method: 'POST',
     headers: {
@@ -148,10 +212,10 @@ async function streamFromGroq(
       Authorization: `Bearer ${groqKey}`,
     },
     body: JSON.stringify({
-      model: GROQ_LLM_MODEL,
+      model,
       stream: true,
       temperature: 0.4,
-      max_tokens: 280,
+      max_tokens: 700,
       messages: [
         { role: 'system', content: systemPrompt },
         {
@@ -164,6 +228,7 @@ async function streamFromGroq(
   });
 
   if (!response.ok || !response.body) {
+    cachedGroqModel = null;
     throw new Error(await parseErrorMessage(response, 'Groq LLM'));
   }
 
