@@ -117,7 +117,7 @@ export function AiSettingsDrawer() {
                 }
                 className="w-full rounded-md border border-white/10 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100 outline-none focus:border-emerald-400/50"
               >
-                <option value="groq">Groq Fast LLM</option>
+                <option value="groq">Groq LLM</option>
                 <option value="gemini">Gemini Flash</option>
               </select>
             </label>

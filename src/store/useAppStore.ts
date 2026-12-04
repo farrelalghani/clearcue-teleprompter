@@ -407,6 +407,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           aiTranscript: event.transcript,
           aiAnswer: event.answer,
           aiError: null,
+          viewMode: 'qa',
         });
         break;
       case 'error':
